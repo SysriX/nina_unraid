@@ -100,6 +100,12 @@ def online_aktualisieren(s, geraet_ids) -> None:
             an = bool(s.scalar(select(func.count(Agent.id)).where(Agent.geraet_id == gid, Agent.online.is_(True))))
         if an:
             g.zuletzt_online = jetzt()
+        else:   # offline: letzter echter Kontakt (Ping/TCP-Antwort oder Lebenszeichen des Agents)
+            zeiten = [kern.utc(t) for t in s.scalars(select(Schnittstelle.zuletzt).where(Schnittstelle.geraet_id == gid))]
+            zeiten += [kern.utc(t) for t in s.scalars(select(Agent.zuletzt).where(Agent.geraet_id == gid))]
+            zeiten = [t for t in zeiten if t]
+            if zeiten:
+                g.zuletzt_online = max(zeiten)
         if an != g.online:
             g.online = an
             if g.status == "aktiv":
@@ -133,7 +139,10 @@ def einspielen(hosts: list[dict], quelle: str, netzwerk_id: int | None = None, o
             if mac:
                 sch = s.scalars(select(Schnittstelle).where(Schnittstelle.mac == mac).order_by(Schnittstelle.id)).first()
             if not sch and ip:
-                q = select(Schnittstelle).where(Schnittstelle.ip == ip, Schnittstelle.mac == "")
+                # ohne MAC (Ping über geroutete Netze liefert keine) zählt die IP im selben Netz
+                q = select(Schnittstelle).where(Schnittstelle.ip == ip)
+                if mac:
+                    q = q.where(Schnittstelle.mac == "")
                 if nw:
                     q = q.where(or_(Schnittstelle.netzwerk_id == nw.id, Schnittstelle.netzwerk_id.is_(None)))
                 sch = s.scalars(q).first()
@@ -152,10 +161,10 @@ def einspielen(hosts: list[dict], quelle: str, netzwerk_id: int | None = None, o
                     sch.mac_hersteller = h["hersteller"]
                 if nw and sch.netzwerk_id != nw.id:
                     sch.netzwerk_id = nw.id
-                if h.get("online", True):
+                if h.get("online"):         # nur echte Antwort (Ping/nmap/TCP) – OPNsense liefert nur „bekannt“
                     sch.online, sch.zuletzt = True, jetzt()
-                gesehen.add(sch.id)
-                betroffen.add(sch.geraet_id)
+                    gesehen.add(sch.id)
+                    betroffen.add(sch.geraet_id)
                 continue
             import funde
             f = funde.aus_host(s, h, quelle, nw, modus)    # kein Gerät → Fund unter „Nicht zugewiesen“
@@ -163,7 +172,8 @@ def einspielen(hosts: list[dict], quelle: str, netzwerk_id: int | None = None, o
                 if f.id is None:
                     neu += 1
                 s.flush()
-                fund_ids.add(f.id)
+                if h.get("online"):
+                    fund_ids.add(f.id)
         if offline_markieren and netzwerk_id:
             for sch in s.scalars(select(Schnittstelle).where(Schnittstelle.netzwerk_id == netzwerk_id,
                                                              Schnittstelle.online.is_(True))):
@@ -175,7 +185,7 @@ def einspielen(hosts: list[dict], quelle: str, netzwerk_id: int | None = None, o
                 if f.id not in fund_ids:
                     f.online = False
         online_aktualisieren(s, betroffen)
-    return {"gefunden": len(hosts), "neu": neu, "geaendert": geaendert}
+    return {"gefunden": sum(1 for h in hosts if h.get("online")), "bekannt": len(hosts), "neu": neu, "geaendert": geaendert}
 
 
 def scan(netzwerk_id: int, wer: str = "zeitplan") -> dict:
@@ -198,21 +208,31 @@ def scan(netzwerk_id: int, wer: str = "zeitplan") -> dict:
                 else:
                     hosts = netz.scan_ping(cidr)
                     teile.append("ping")
+            bekannt: list[dict] = []
             if methode in ("auto", "opnsense") and opnsense.eingerichtet():
                 try:
                     bekannt = [x for x in opnsense.bekannte_hosts() if netz.im_netz(x["ip"], cidr)]
-                    nach_ip = {x["ip"]: x for x in hosts}
-                    for x in bekannt:
-                        y = nach_ip.get(x["ip"])
-                        if y:
-                            y["mac"] = y.get("mac") or x["mac"]
-                            y["hostname"] = y.get("hostname") or x["hostname"]
-                            y["hersteller"] = y.get("hersteller") or x["hersteller"]
-                        elif methode == "opnsense" or x.get("online"):
-                            hosts.append(x)
                     teile.append("opnsense")
                 except opnsense.Fehler as e:
                     teile.append(f"opnsense: {e}")
+            # Gezielt nachprüfen, was der Suchlauf nicht gefunden hat, aber bekannt ist (OPNsense, Inventar, Funde):
+            # Ping, sonst TCP 445/3389/22 – findet Rechner mit gesperrtem Ping und Netze über /22 hinaus.
+            nach_ip = {x["ip"]: x for x in hosts}
+            kandidaten = {x["ip"] for x in bekannt} | set(bekannte_ips(netzwerk_id, cidr))
+            nachgeprueft = netz.erreichbare(kandidaten - set(nach_ip))
+            for ip in nachgeprueft:
+                nach_ip[ip] = {"ip": ip, "mac": "", "hostname": "", "hersteller": "", "online": True}
+                hosts.append(nach_ip[ip])
+            for x in bekannt:               # OPNsense nur zum Anreichern (MAC, Name) und als Fund-Quelle, nie für „online“
+                y = nach_ip.get(x["ip"])
+                if y:
+                    y["mac"] = y.get("mac") or x["mac"]
+                    y["hostname"] = y.get("hostname") or x["hostname"]
+                    y["hersteller"] = y.get("hersteller") or x["hersteller"]
+                else:
+                    hosts.append({**x, "online": False})
+            if nachgeprueft:
+                teile.append(f"{len(nachgeprueft)} gezielt")
             erg = einspielen(hosts, "scan", netzwerk_id, offline_markieren=True)
             text = f"{erg['gefunden']} erreichbar, {erg['neu']} neu ({', '.join(teile)})"
             ok = True
@@ -229,11 +249,26 @@ def scan(netzwerk_id: int, wer: str = "zeitplan") -> dict:
         lock.release()
 
 
+def bekannte_ips(netzwerk_id: int | None = None, cidr: str = "") -> list[str]:
+    """IPs aus Inventar und Funden (optional nur eines Netzes) – Kandidaten für die gezielte Prüfung."""
+    from modelle import Fund
+    with sitzung() as s:
+        ips = [x.ip for x in s.scalars(select(Schnittstelle).join(Geraet).where(Geraet.status == "aktiv", Schnittstelle.ip != ""))]
+        ips += [f.ip for f in s.scalars(select(Fund).where(Fund.ip != "", Fund.ignoriert.is_(False)))]
+    return [i for i in dict.fromkeys(ips) if not cidr or netz.im_netz(i, cidr)]
+
+
 def opnsense_abgleich() -> dict:
-    """ARP/DHCP der OPNsense über alle Netze einspielen (ohne Offline-Markierung)."""
+    """ARP/DHCP der OPNsense über alle Netze: liefert neue Geräte, Namen und MACs – aber keinen Online-Status.
+
+    Frische ARP-Einträge werden gezielt angepingt (Ping/TCP); nur wer antwortet, gilt als online.
+    Offline setzt erst der Netzwerk-Scan bzw. die Überwachung."""
     if not opnsense.eingerichtet():
         return {"ok": False}
     hosts = opnsense.bekannte_hosts()
+    an = netz.erreichbare(x["ip"] for x in hosts if x.get("arp"))
+    for x in hosts:
+        x["online"] = x["ip"] in an
     return einspielen(hosts, "opnsense")
 
 
@@ -375,10 +410,16 @@ def geraet_json(s, g: Geraet, detail: bool = False, netze: dict | None = None, a
                   key=lambda x: (not x.primaer, not x.online, x.id))
     p = schs[0] if schs else None
     ag = agenten.get(g.id) if agenten is not None else s.scalars(select(Agent).where(Agent.geraet_id == g.id)).first()
+    # woher der Status kommt: nur Agent und Ping/TCP zählen (OPNsense-Tabellen sagen nichts über „jetzt“)
+    online_ueber = (["agent"] if ag and ag.online else []) + (["netzwerk"] if any(x.online for x in schs) else [])
+    t_netz = max((kern.utc(x.zuletzt) for x in schs if x.zuletzt), default=None)
+    t_agent = kern.utc(ag.zuletzt) if ag and ag.zuletzt else None
+    zuletzt_ueber = "" if not (t_netz or t_agent) else "agent" if t_agent and (not t_netz or t_agent >= t_netz) else "netzwerk"
     d = {"id": g.id, "name": g.name, "typ": g.typ, "typ_name": tnamen.get(g.typ, g.typ), "typen": typen,
          "typ_namen": [tnamen.get(k, k) for k in typen], "hersteller": g.hersteller,
          "modell": g.modell, "benutzer": g.benutzer, "raum": g.raum, "standort": g.standort, "status": g.status,
          "quelle": g.quelle, "online": g.online, "zuletzt_online": iso(g.zuletzt_online), "tags": g.tags or [],
+         "online_ueber": online_ueber, "zuletzt_ueber": zuletzt_ueber,
          "ip": p.ip if p else "", "mac": next((x.mac for x in schs if x.mac), ""), "hostname": p.hostname if p else "",
          "netzwerk": netze.get(p.netzwerk_id, "") if p else "", "anzahl_schnittstellen": len(schs),
          "wol": bool(g.wol_aktiv and (g.wol_mac or any(x.mac for x in schs))), "ueberwachen": g.ueberwachen, "ha_import": g.ha_import,

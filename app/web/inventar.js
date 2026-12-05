@@ -3,7 +3,14 @@
 
 const typSymbol = t => h("span", { class: "typ-symbol", title: typName(t) }, (META.typen.find(x => x[0] === t) || [])[2] || "◇");
 const typName = t => (META.typen.find(x => x[0] === t) || [t, t])[1];
-const onlineMarke = g => g.online ? h("span", { class: "status-zeile" }, punkt("ok"), "online") : h("span", { class: "status-zeile" }, punkt(""), h("span", { class: "leise" }, "offline"));
+const UEBER = { agent: "HASS.Agent", netzwerk: "Ping" };
+const ueberText = l => (l || []).map(x => UEBER[x] || x).join(" + ");
+const onlineMarke = g => g.online
+  ? h("span", { class: "status-zeile", title: "erkannt über " + (ueberText(g.online_ueber) || "?") }, punkt("ok"), "online",
+      g.online_ueber && g.online_ueber.length ? h("span", { class: "leise" }, ` · ${ueberText(g.online_ueber)}`) : null)
+  : h("span", { class: "status-zeile" }, punkt(""), h("span", { class: "leise" }, "offline"));
+// „Zuletzt online“ = letzter echter Kontakt (Ping/TCP-Antwort oder HASS.Agent), nie aus OPNsense-Tabellen
+const zuletztText = g => g.online ? "jetzt" : g.zuletzt_online ? `${vorZeit(g.zuletzt_online)}${g.zuletzt_ueber ? " · " + UEBER[g.zuletzt_ueber] : ""}` : "nie gesehen";
 const NIC_ARTEN = { rj45: "RJ45", "10g": "10G / SFP+", wifi: "WLAN", virtuell: "virtuell" };
 const WOL_METHODEN = [["auto", "Automatisch"], ["container", "Container (Broadcast)"], ["opnsense", "OPNsense"], ["beide", "Container + OPNsense"]];
 const ART_NAMEN = { neu: "Neu", online: "Online", offline: "Offline", ip: "IP geändert", wol: "Wake-on-LAN", befehl: "Befehl", agent: "Agent" };
@@ -78,7 +85,7 @@ ANSICHT.geraete = { titel: "Geräte", async zeigen(main, q) {
         { t: "MAC", w: g => h("span", { class: "mono" }, g.mac) },
         { t: "Netz", w: g => g.netzwerk },
         { t: "Hersteller / Modell", w: g => [g.hersteller, g.modell].filter(Boolean).join(" · ") },
-        { t: "Zuletzt online", w: g => g.online ? "jetzt" : vorZeit(g.zuletzt_online), sort: g => g.online ? "9" : g.zuletzt_online || "" },
+        { t: "Zuletzt online", w: zuletztText, sort: g => g.online ? "9" : g.zuletzt_online || "" },
         { t: "", w: g => h("div", { class: "knopfreihe" }, g.agent ? marke("Agent", g.agent.online ? "ok" : "") : null,
             g.wol && !g.online && darf("operator") ? h("button", { class: "klein", title: "Wake-on-LAN", onclick: () => wecken(g) }, "Wecken") : null,
             darf("operator") && ZAHLEN.neu ? h("button", { class: "klein", title: "Einen noch nicht zugewiesenen Fund diesem Gerät hinzufügen", onclick: () => fundHinzufuegenDialog(g).then(r => r && laden()) }, "+ Fund") : null) },
@@ -193,7 +200,7 @@ function statusKarte(g, neu) {
     } }, "Jetzt prüfen"))),
     h("div", { class: "werte" },
       h("div", { class: "wert" }, h("div", { class: "l" }, "Zustand"), h("div", { class: "w" }, onlineMarke(g))),
-      h("div", { class: "wert" }, h("div", { class: "l" }, "Zuletzt online"), h("div", { class: "w" }, g.online ? "jetzt" : vorZeit(g.zuletzt_online))),
+      h("div", { class: "wert" }, h("div", { class: "l" }, "Zuletzt online"), h("div", { class: "w" }, zuletztText(g))),
       h("div", { class: "wert" }, h("div", { class: "l" }, "IP"), h("div", { class: "w mono" }, g.ip || "–")),
       h("div", { class: "wert" }, h("div", { class: "l" }, "MAC"), h("div", { class: "w mono" }, g.mac || "–"))),
     h("h2", { style: { marginTop: "16px" } }, "Wake-on-LAN"),
@@ -252,7 +259,7 @@ function schnittstellenKarte(g) {
       { t: "Art", w: x => x.art ? marke(NIC_ARTEN[x.art] || x.art, x.art === "rj45" ? "ok" : x.art === "10g" ? "akz" : "") : h("span", { class: "leise" }, "?") },
       { t: "Netz", w: x => x.netzwerk },
       { t: "", w: x => [x.primaer ? marke("primär", "akz") : null, " ", marke(x.quelle)] },
-      { t: "Zuletzt", w: x => x.online ? "jetzt" : vorZeit(x.zuletzt) },
+      { t: "Zuletzt erreichbar", w: x => x.online ? "jetzt" : x.zuletzt ? vorZeit(x.zuletzt) : "nie (nur bekannt)" },
     ], g.schnittstellen, { klick: darf("operator") ? x => schnittstelleDialog(g, x) : null, leer: "Keine Schnittstellen" }));
 }
 
@@ -335,7 +342,7 @@ ANSICHT.neu = { titel: "Nicht zugewiesen", async zeigen(main) {
           { t: "MAC", w: f => h("span", { class: "mono" }, f.mac) },
           { t: "Hersteller", w: f => f.hersteller || f.mac_hersteller }, { t: "Netz", w: f => f.netzwerk },
           { t: "Erkannt durch", w: f => h("span", { class: "chips" }, quellenMarken(f.quellen)) },
-          { t: "Zuletzt", w: f => f.online ? "jetzt" : vorZeit(f.zuletzt), sort: f => f.zuletzt || "" },
+          { t: "Zuletzt erreichbar", w: f => f.online ? "jetzt" : f.zuletzt ? vorZeit(f.zuletzt) : "nie (nur bekannt)", sort: f => f.zuletzt || "" },
           { t: "", w: f => darf("operator") ? h("div", { class: "knopfreihe" },
             ign ? h("button", { class: "klein", onclick: async () => { await api("POST", `/api/funde/${f.id}/ignorieren`, { an: false }); laden(); } }, "Wieder anzeigen") : [
               h("button", { class: "klein p", onclick: () => zuweisenDialog(f).then(() => laden()) }, "Zuweisen"),

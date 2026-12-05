@@ -99,7 +99,9 @@ def scan_nmap(cidr: str, timeout: int = 600) -> list[dict]:
     n = netz(cidr)
     if n.num_addresses > MAX_HOSTS:
         raise ValueError(f"Netz {cidr} ist zu groß (höchstens {MAX_HOSTS} Adressen)")
-    r = subprocess.run(["nmap", "-sn", "-T4", "--max-retries", "1", "-oX", "-", str(n)],
+    # Neben ICMP auch TCP-Proben: Windows blockt Ping per Firewall, antwortet aber auf 135/445/3389
+    r = subprocess.run(["nmap", "-sn", "-T4", "--max-retries", "1", "-PE", "-PP", "-PS22,80,135,139,443,445,3389,8080",
+                        "-PA80", "-oX", "-", str(n)],
                        capture_output=True, text=True, errors="replace", timeout=timeout)
     if r.returncode != 0 and not r.stdout:
         raise RuntimeError((r.stderr or "nmap fehlgeschlagen").strip()[:400])
@@ -119,6 +121,7 @@ def scan_nmap(cidr: str, timeout: int = 600) -> list[dict]:
         if hn is not None:
             d["hostname"] = hn.get("name", "")
         if d["ip"]:
+            d["online"] = True          # hat wirklich geantwortet
             out.append(d)
     return out
 
@@ -199,8 +202,17 @@ def scan_ping(cidr: str) -> list[dict]:
         an = [ip for ip, ok in zip(ips, ex.map(lambda i: ping(i, 1.0), ips)) if ok]
         namen = dict(zip(an, ex.map(rdns, an)))
     arp = arp_tabelle()
-    return [{"ip": ip, "mac": arp.get(ip, ""), "hostname": namen.get(ip, ""), "hersteller": mac_hersteller(arp.get(ip, ""))}
-            for ip in an]
+    return [{"ip": ip, "mac": arp.get(ip, ""), "hostname": namen.get(ip, ""), "hersteller": mac_hersteller(arp.get(ip, "")),
+             "online": True} for ip in an]
+
+
+def erreichbare(ips) -> set[str]:
+    """Gezielte Prüfung einzelner Adressen (Ping, sonst TCP 445/3389/22) – auch über geroutete Netze."""
+    ips = sorted({i for i in ips if ip_gueltig(i)})
+    if not ips:
+        return set()
+    with ThreadPoolExecutor(min(64, len(ips))) as ex:
+        return {ip for ip, ok in zip(ips, ex.map(erreichbar, ips)) if ok}
 
 
 def eigene_adressen() -> list[ipaddress.IPv4Interface]:

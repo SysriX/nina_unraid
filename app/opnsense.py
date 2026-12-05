@@ -123,7 +123,10 @@ def leases() -> list[dict]:
 
 
 def bekannte_hosts() -> list[dict]:
-    """ARP + DHCP zusammen (ARP gewinnt bei der IP, DHCP liefert oft den Namen)."""
+    """ARP + DHCP zusammen (ARP gewinnt bei der IP, DHCP liefert oft den Namen).
+
+    Nur „bekannt“, nie „online“: ein ARP-Eintrag bzw. eine Lease sagt nur, dass das Gerät mal da war.
+    Ob es gerade erreichbar ist, entscheidet allein ein Ping/TCP-Test oder der HASS.Agent."""
     k = konfig()
     nach_mac: dict[str, dict] = {}
     if k["dhcp"]:
@@ -133,7 +136,7 @@ def bekannte_hosts() -> list[dict]:
         for x in arp():
             alt = nach_mac.get(x["mac"], {})
             x["hostname"] = x["hostname"] or alt.get("hostname", "")
-            x["online"] = True
+            x["arp"] = True
             nach_mac[x["mac"]] = x
     return list(nach_mac.values())
 

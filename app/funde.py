@@ -41,7 +41,7 @@ def aus_host(s, h: dict, quelle: str, nw: Netzwerk | None, modus: str) -> Fund |
             if not s.scalars(select(Fund).where(Fund.schluessel == f"mac:{mac}")).first():
                 f.schluessel = f"mac:{mac}"
     if not f:
-        if modus == "nein" or not h.get("online", True):
+        if modus == "nein" or not (h.get("online") or h.get("arp")):   # reine DHCP-Altlasten nicht als Fund
             return None
         hersteller = h.get("hersteller") or netz.mac_hersteller(mac)
         f = Fund(schluessel=f"mac:{mac}" if mac else f"ip:{nw.id if nw else 0}:{ip}", name=_kurz(hn) or ip or mac,
@@ -62,7 +62,7 @@ def aus_host(s, h: dict, quelle: str, nw: Netzwerk | None, modus: str) -> Fund |
         f.netzwerk_id = nw.id
     if quelle not in (f.quellen or []):
         f.quellen = [*(f.quellen or []), quelle]
-    if h.get("online", True):
+    if h.get("online"):                 # „zuletzt“ nur bei echter Antwort, nie aus OPNsense-Tabellen
         f.online, f.zuletzt = True, jetzt()
     return f
 

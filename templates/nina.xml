@@ -17,7 +17,7 @@ Daten in SQLite oder MariaDB mit versioniertem Schema (Updates ziehen die Datenb
   <ExtraSearchTerms>inventar inventory netzwerk scan nmap wake on lan wol hass.agent home assistant opnsense asset</ExtraSearchTerms>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/SysriX/nina_unraid/main/templates/nina.xml</TemplateURL>
-  <Icon>https://raw.githubusercontent.com/SysriX/nina_unraid/main/icon.svg</Icon>
+  <Icon>https://raw.githubusercontent.com/SysriX/nina_unraid/main/icon.png</Icon>
   <ExtraParams>--hostname nina --cap-add=NET_RAW --cap-add=NET_ADMIN --log-opt max-size=10m --log-opt max-file=3</ExtraParams>
   <PostArgs/>
   <Requires>Eigene IP im Heimnetz (br0/VLAN), damit Scan mit MAC, Wake-on-LAN-Broadcast und mDNS funktionieren. Optional: MariaDB, OPNsense mit API-Schlüssel (und Plugin os-wol), MQTT-Broker von Home Assistant für HASS.Agent.</Requires>

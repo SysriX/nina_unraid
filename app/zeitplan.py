@@ -116,7 +116,8 @@ def _opnsense(wer: str) -> str:
     if not opnsense.eingerichtet():
         return "OPNsense ist nicht eingerichtet"
     r = inventar.opnsense_abgleich()
-    return f"{r.get('gefunden', 0)} bekannt, {r.get('neu', 0)} neu, {r.get('geaendert', 0)} IP geändert"
+    return (f"{r.get('bekannt', 0)} bekannt, davon {r.get('gefunden', 0)} per Ping erreichbar, {r.get('neu', 0)} neu, "
+            f"{r.get('geaendert', 0)} IP geändert")
 
 
 def _agent(wer: str) -> str:
