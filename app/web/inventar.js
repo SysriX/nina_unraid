@@ -443,15 +443,18 @@ ANSICHT.netzwerke = { titel: "Netzwerke", async zeigen(main) {
   const laden = async () => {
     const d = await api("GET", "/api/netzwerke");
     leeren(main,
-      h("div", { class: "leiste" }, h("span", { class: "leise klein-t" }, `Container-Adressen: ${d.eigene.join(", ") || "?"} · Scanner: ${d.nmap ? "nmap" : "Ping (nmap fehlt)"} · OPNsense: ${d.opnsense ? "eingerichtet" : "nicht eingerichtet"}`),
+      h("div", { class: "leiste" }, h("span", { class: "leise klein-t" }, `Container-Schnittstellen: ${(d.schnittstellen || []).map(x => `${x.name} ${x.adresse}`).join(", ") || d.eigene.join(", ") || "?"} · Scanner: ${d.nmap ? "nmap" : "Ping (nmap fehlt)"} · OPNsense: ${d.opnsense ? "eingerichtet" : "nicht eingerichtet"}`),
         h("span", { class: "rechts" },
-          d.opnsense && darf("operator") ? h("button", { onclick: async () => { const r = await versuch(() => api("POST", "/api/opnsense/abgleich")); hinweis(`OPNsense: ${r.gefunden} bekannt, ${r.neu} neu`); laden(); } }, "OPNsense abgleichen") : null,
+          d.opnsense && darf("operator") ? h("button", { onclick: async () => { const r = await versuch(() => api("POST", "/api/opnsense/abgleich")); hinweis(`OPNsense: ${r.bekannt} bekannt, davon ${r.gefunden} per Ping erreichbar, ${r.neu} neu`); laden(); } }, "OPNsense abgleichen") : null,
           h("a", { href: "#einstellungen?tab=zeitplan" }, h("button", {}, "Zeitplan")),
           darf("admin") ? h("button", { class: "p", onclick: () => netzDialog(null, d).then(r => r && laden()) }, "Netzwerk hinzufügen") : null)),
       h("div", { class: "karte" }, tabelle([
         { t: "Name", w: n => h("div", { class: "zwei-zeilen" }, h("b", {}, n.name), n.beschreibung ? h("small", {}, n.beschreibung) : null) },
         { t: "Netz", w: n => h("div", { class: "zwei-zeilen" }, h("span", { class: "mono" }, n.cidr), n.vlan ? h("small", {}, "VLAN " + n.vlan) : null) },
-        { t: "Erreichbar", w: n => n.direkt ? marke("direkt (L2)", "ok") : marke("geroutet") },
+        { t: "Erreichbar", w: n => n.direkt
+            ? h("div", { class: "zwei-zeilen" }, marke("direkt (L2)", "ok"), n.schnittstelle ? h("small", { class: "mono" }, `${n.schnittstelle} · ${n.eigene_ip}`) : null)
+            : h("div", { class: "zwei-zeilen", title: "Der Container hat keine eigene Adresse in diesem Netz: Scan nur per Ping/TCP über die OPNsense, ohne MAC-Adressen; Geräte, die auf nichts antworten, bleiben unsichtbar. Abhilfe: Container zusätzlich in dieses VLAN hängen (Anleitung docs/VLAN-SCHNITTSTELLEN.md)." },
+                marke("geroutet"), h("small", {}, "ohne MAC · eigene Schnittstelle empfohlen")) },
         { t: "Geräte", w: n => n.geraete, z: 1 },
         { t: "Scan", w: n => n.scan_aktiv ? `alle ${n.scan_intervall} min · ${n.scan_methode}` : marke("aus") },
         { t: "WoL", w: n => (WOL_METHODEN.find(x => x[0] === n.wol_methode) || [, n.wol_methode])[1] + (n.opnsense_interface ? ` (${n.opnsense_interface})` : "") },

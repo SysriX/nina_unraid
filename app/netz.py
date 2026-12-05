@@ -103,9 +103,11 @@ def scan_nmap(cidr: str, timeout: int = 600) -> list[dict]:
     n = netz(cidr)
     if n.num_addresses > MAX_HOSTS:
         raise ValueError(f"Netz {cidr} ist zu groß (höchstens {MAX_HOSTS} Adressen)")
-    # Neben ICMP auch TCP-Proben: Windows blockt Ping per Firewall, antwortet aber auf 135/445/3389
+    # Neben ICMP auch TCP-Proben: Windows blockt Ping per Firewall, antwortet aber auf 135/445/3389.
+    # Hat der Container eine eigene Schnittstelle in diesem Netz, fragt nmap dort per ARP (findet jedes Gerät mit MAC).
+    iface, _ = schnittstelle_fuer(cidr)
     r = subprocess.run(["nmap", "-sn", "-T4", "--max-retries", "1", "-PE", "-PP", "-PS22,80,135,139,443,445,3389,8080",
-                        "-PA80", "-oX", "-", str(n)],
+                        "-PA80", *(["-e", iface] if iface else []), "-oX", "-", str(n)],
                        capture_output=True, text=True, errors="replace", timeout=timeout)
     if r.returncode != 0 and not r.stdout:
         raise RuntimeError((r.stderr or "nmap fehlgeschlagen").strip()[:400])
@@ -219,16 +221,49 @@ def erreichbare(ips) -> set[str]:
         return {ip for ip, ok in zip(ips, ex.map(erreichbar, ips)) if ok}
 
 
+def eigene_schnittstellen() -> list[tuple[str, ipaddress.IPv4Interface]]:
+    """(Name, Adresse) aller IPv4-Schnittstellen des Containers, z. B. ("eth1", 192.168.20.5/24).
+
+    Hängt der Container in mehreren VLANs (Unraid: zusätzliche Docker-Netze br0.10, br0.20 …),
+    ist jedes dieser Netze „direkt“: Scan per ARP mit MAC-Adressen, Wake-on-LAN als Broadcast."""
+    out = []
+    if WINDOWS or not shutil.which("ip"):
+        return out
+    try:
+        r = subprocess.run(["ip", "-o", "-4", "addr", "show"], capture_output=True, text=True, errors="replace", timeout=5)
+        out = schnittstellen_lesen(r.stdout)
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def schnittstellen_lesen(text: str) -> list[tuple[str, ipaddress.IPv4Interface]]:
+    """Ausgabe von `ip -o -4 addr show` → [(Name, Adresse)] ohne Loopback; „eth1@if23“ → „eth1“."""
+    out = []
+    for m in re.finditer(r"^\d+:\s+(\S+?)(?:@\S+)?\s+inet (\d+\.\d+\.\d+\.\d+/\d+)", text, re.M):
+        i = ipaddress.ip_interface(m.group(2))
+        if not i.ip.is_loopback:
+            out.append((m.group(1), i))
+    return out
+
+
+def schnittstelle_fuer(cidr: str) -> tuple[str, str]:
+    """(Schnittstelle, eigene IP) im Netz cidr – ("", "") wenn das Netz nur geroutet erreichbar ist."""
+    try:
+        n = netz(cidr)
+    except ValueError:
+        return "", ""
+    for name, i in eigene_schnittstellen():
+        if i.ip in n:
+            return name, str(i.ip)
+    return "", ""
+
+
 def eigene_adressen() -> list[ipaddress.IPv4Interface]:
     """IPv4-Adressen (mit Netz) des Containers – für WoL „auto“ und die Netz-Vorschläge."""
     out = []
     try:
-        if not WINDOWS and shutil.which("ip"):
-            r = subprocess.run(["ip", "-o", "-4", "addr", "show"], capture_output=True, text=True, errors="replace", timeout=5)
-            for m in re.finditer(r"inet (\d+\.\d+\.\d+\.\d+/\d+)", r.stdout):
-                i = ipaddress.ip_interface(m.group(1))
-                if not i.ip.is_loopback:
-                    out.append(i)
+        out = [i for _, i in eigene_schnittstellen()]
         if not out:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             try:
@@ -258,15 +293,17 @@ def direkt_erreichbar(cidr: str) -> bool:
 
 
 # ------------------------------------------------------------------ Wake-on-LAN
-def magic_ethernet(mac: str, wiederholen: int = 3) -> list[str]:
-    """Magic Packet als rohes Ethernet-Paket (EtherType 0x0842) an ff:ff:ff:ff:ff:ff auf allen Schnittstellen (nur Linux)."""
+def magic_ethernet(mac: str, wiederholen: int = 3, nur: str = "") -> list[str]:
+    """Magic Packet als rohes Ethernet-Paket (EtherType 0x0842) an ff:ff:ff:ff:ff:ff (nur Linux).
+
+    nur = Schnittstelle des Zielnetzes; leer = alle Schnittstellen."""
     mac = mac_norm(mac)
     if WINDOWS or not mac or not hasattr(socket, "AF_PACKET"):
         return []
     nutz = b"\xff" * 6 + bytes.fromhex(mac.replace(":", "")) * 16
     out = []
     for _, name in socket.if_nameindex():
-        if name == "lo":
+        if name == "lo" or (nur and name != nur):
             continue
         try:
             s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW)
@@ -284,7 +321,7 @@ def magic_ethernet(mac: str, wiederholen: int = 3) -> list[str]:
     return out
 
 
-def magic_paket(mac: str, ziele: list[str], port: int = 9, wiederholen: int = 3) -> list[str]:
+def magic_paket(mac: str, ziele: list[str], port: int = 9, wiederholen: int = 3, geraet: str = "") -> list[str]:
     mac = mac_norm(mac)
     if not mac:
         raise ValueError("Keine gültige MAC-Adresse")
@@ -293,6 +330,11 @@ def magic_paket(mac: str, ziele: list[str], port: int = 9, wiederholen: int = 3)
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        if geraet and hasattr(socket, "SO_BINDTODEVICE"):
+            try:    # 255.255.255.255 ginge sonst nur über die Standard-Schnittstelle raus, nicht ins VLAN
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, geraet.encode())
+            except OSError:
+                pass
         for ziel in dict.fromkeys(z for z in ziele if z):
             for _ in range(wiederholen):
                 s.sendto(paket, (ziel, port))

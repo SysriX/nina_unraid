@@ -1,6 +1,7 @@
 """NINA – Netzwerk- und IT-Geräteliste. Startpunkt (FastAPI + uvicorn)."""
 from __future__ import annotations
 
+import ipaddress
 import os
 from contextlib import asynccontextmanager
 
@@ -49,8 +50,39 @@ app = FastAPI(title="NINA", version=kern.VERSION, docs_url=None, redoc_url=None,
 app.add_middleware(GZipMiddleware, minimum_size=2000)     # u. a. mdi.json (2,7 MB → ~0,8 MB)
 
 
+def _web_adressen() -> list:
+    """NINA_WEB_ADRESSEN: eigene Adressen/Netze, auf denen die Oberfläche antwortet (leer = alle).
+
+    Hängt der Container zum Scannen in weiteren VLANs (z. B. IoT, Gäste), soll die Oberfläche dort
+    nicht erreichbar sein: z. B. NINA_WEB_ADRESSEN=192.168.99.30 (Hauptadresse). 127.0.0.1 geht immer."""
+    out = []
+    for teil in os.environ.get("NINA_WEB_ADRESSEN", "").replace(";", ",").split(","):
+        if teil.strip():
+            try:
+                out.append(ipaddress.ip_network(teil.strip(), strict=False))
+            except ValueError:
+                kern.log("NINA_WEB_ADRESSEN: ungültig:", teil)
+    return out
+
+
+WEB_ADRESSEN = _web_adressen()
+
+
+def web_erlaubt(lokal: str) -> bool:
+    if not WEB_ADRESSEN or not lokal:
+        return True
+    try:
+        ip = ipaddress.ip_address(lokal)
+    except ValueError:
+        return True
+    return ip.is_loopback or any(ip in n for n in WEB_ADRESSEN)
+
+
 @app.middleware("http")
 async def schutz(req: Request, call_next):
+    server = req.scope.get("server") or ("", 0)
+    if not web_erlaubt(server[0] or ""):      # Anfrage kam über eine reine Scan-Schnittstelle (anderes VLAN)
+        return JSONResponse({"detail": "Auf dieser Adresse nicht freigegeben"}, status_code=403)
     # CSRF: schreibende Aufrufe aus dem Browser nur mit eigenem Header; API-Schlüssel (Bearer) brauchen ihn nicht
     if req.url.path.startswith("/api/") and req.method in ("POST", "PUT", "PATCH", "DELETE") \
             and req.headers.get("x-ni") != "1" and not req.headers.get("authorization", "").lower().startswith("bearer "):

@@ -359,17 +359,18 @@ def wecken(gid: int, wer: str, ip: str = "") -> dict:
         else:
             ziele.append("255.255.255.255")
         iface = nw.opnsense_interface if nw else ""
+        eigen_if = netz.schnittstelle_fuer(nw.cidr)[0] if nw else ""
         direkt = bool(nw and netz.direkt_erreichbar(nw.cidr))
     wege, fehler = [], []
     if methode in ("container", "beide"):
         port = int(allgemein().get("wol_port") or 9)
         try:     # UDP an Broadcast (Port 9 und 7) + rohes Ethernet-Paket – je nach Netzwerkkarte reagiert eines davon
-            wege += netz.magic_paket(mac, ziele, port)
-            wege += netz.magic_paket(mac, ziele, 7 if port == 9 else 9)
+            wege += netz.magic_paket(mac, ziele, port, geraet=eigen_if)
+            wege += netz.magic_paket(mac, ziele, 7 if port == 9 else 9, geraet=eigen_if)
         except Exception as e:  # noqa: BLE001
             fehler.append(f"Container: {e}")
         try:
-            wege += netz.magic_ethernet(mac) if direkt else []
+            wege += netz.magic_ethernet(mac, nur=eigen_if) if direkt else []
         except Exception as e:  # noqa: BLE001
             fehler.append(f"Ethernet: {e}")
     if methode in ("opnsense", "beide"):
@@ -850,6 +851,7 @@ def _nw_json(s, n: Netzwerk) -> dict:
             "scan_aktiv": n.scan_aktiv, "scan_intervall": n.scan_intervall, "scan_methode": n.scan_methode,
             "opnsense_interface": n.opnsense_interface, "wol_methode": n.wol_methode, "wol_broadcast": n.wol_broadcast,
             "letzter_scan": iso(n.letzter_scan), "scan_status": n.scan_status, "direkt": netz.direkt_erreichbar(n.cidr),
+            "schnittstelle": netz.schnittstelle_fuer(n.cidr)[0], "eigene_ip": netz.schnittstelle_fuer(n.cidr)[1],
             "geraete": s.scalar(select(func.count(func.distinct(Schnittstelle.geraet_id))).where(Schnittstelle.netzwerk_id == n.id)) or 0,
             "laeuft": _scan_lock.get(n.id).locked() if n.id in _scan_lock else False}
 
@@ -859,6 +861,7 @@ def netzwerke(ich: dict = Depends(LESER)):
     with sitzung() as s:
         return {"netzwerke": [_nw_json(s, n) for n in s.scalars(select(Netzwerk).order_by(Netzwerk.name))],
                 "eigene": [str(i) for i in netz.eigene_adressen()], "nmap": netz.nmap_da(),
+                "schnittstellen": [{"name": nm, "adresse": str(i)} for nm, i in netz.eigene_schnittstellen()],
                 "opnsense": opnsense.eingerichtet()}
 
 
