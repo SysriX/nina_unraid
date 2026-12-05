@@ -536,6 +536,9 @@ async def geraet_speichern(req: Request, ich: dict = Depends(OPERATOR)):
     if d.get("raum") and not re.fullmatch(r"[a-z0-9_]{1,32}", d["raum"]):
         raise HTTPException(400, "Raum-Kürzel: nur Kleinbuchstaben, Ziffern und _ (z. B. bu, wz)")
     with sitzung() as s:
+        # check the type before adding a new row: the query would autoflush a row without a name
+        if d.get("typ") and not s.scalar(select(Typ.id).where(Typ.schluessel == d["typ"])):
+            raise HTTPException(400, "Unbekannter Typ")
         if d.get("id"):
             g = s.get(Geraet, int(d["id"]))
             if not g:
@@ -543,8 +546,6 @@ async def geraet_speichern(req: Request, ich: dict = Depends(OPERATOR)):
         else:
             g = Geraet(quelle="manuell", status="aktiv")
             s.add(g)
-        if d.get("typ") and not s.scalar(select(Typ.id).where(Typ.schluessel == d["typ"])):
-            raise HTTPException(400, "Unbekannter Typ")
         if d.get("wol_mac"):
             d["wol_mac"] = netz.mac_norm(d["wol_mac"])
             if not d["wol_mac"]:
