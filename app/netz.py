@@ -70,6 +70,10 @@ def mac_hersteller(mac: str) -> str:
         return ""
     if int(mac[1], 16) & 2:
         return "(zufällige MAC)"
+    import oui                       # IEEE registries (MA-L/M/S) if downloaded – more current than the nmap list
+    v = oui.lookup(mac)
+    if v:
+        return v
     return _hersteller.get(mac.replace(":", "")[:6].upper(), "")
 
 

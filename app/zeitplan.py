@@ -4,6 +4,7 @@ Einstellung "zeitplan" (JSON):
   scan      {aktiv, von, bis, tage}                 – Intervall je Netzwerk (Netzwerk.scan_intervall)
   opnsense  {aktiv, intervall, von, bis, tage}      – ARP + DHCP der OPNsense über alle Netze
   agent     {aktiv, intervall, von, bis, tage, offline_nach, neu_melden}
+  erkennung {aktiv, intervall, von, bis, tage}            – Geräte-Erkennung (detection.run), Std. alle 6 h
 von/bis = "HH:MM" (leer = ganztägig, über Mitternacht erlaubt), tage = Liste 0–6 (Mo–So, leer = alle).
 """
 from __future__ import annotations
@@ -25,8 +26,9 @@ STANDARD = {
     "scan": {"aktiv": True, "von": "", "bis": "", "tage": []},
     "opnsense": {"aktiv": True, "intervall": 5, "von": "", "bis": "", "tage": []},
     "agent": {"aktiv": True, "intervall": 5, "von": "", "bis": "", "tage": [], "offline_nach": 10, "neu_melden": False},
+    "erkennung": {"aktiv": True, "intervall": 360, "von": "", "bis": "", "tage": []},
 }
-QUELLEN = {"scan": "Netzwerk-Scan", "opnsense": "OPNsense-Abfrage", "agent": "Agent-Abgleich"}
+QUELLEN = {"scan": "Netzwerk-Scan", "opnsense": "OPNsense-Abfrage", "agent": "Agent-Abgleich", "erkennung": "Geräte-Erkennung"}
 
 # Laufzustand (nur im Speicher): quelle -> {zuletzt, dauer, ok, ergebnis, laeuft}
 ZUSTAND: dict[str, dict] = {q: {"zuletzt": None, "dauer": 0, "ok": None, "ergebnis": "", "laeuft": False} for q in QUELLEN}
@@ -57,10 +59,15 @@ def im_fenster(c: dict, jetzt: datetime | None = None) -> bool:
     return a <= m < b if a < b else (m >= a or m < b)     # über Mitternacht
 
 
+START = time.time()
+
+
 def faellig(quelle: str, c: dict) -> bool:
     if not c.get("aktiv") or not im_fenster(c):
         return False
     z = ZUSTAND[quelle]["zuletzt"]
+    if z is None and quelle == "erkennung":          # not right at container start: give the scans 10 minutes first
+        return time.time() - START >= 600
     return z is None or time.time() - z >= max(1, int(c.get("intervall") or 5)) * 60
 
 
@@ -72,7 +79,7 @@ def ausfuehren(quelle: str, wer: str = "zeitplan") -> dict:
     z = ZUSTAND[quelle]
     z["laeuft"], start = True, time.time()
     try:
-        erg = {"scan": _scan, "opnsense": _opnsense, "agent": _agent}[quelle](wer)
+        erg = {"scan": _scan, "opnsense": _opnsense, "agent": _agent, "erkennung": _erkennung}[quelle](wer)
         z.update(ok=True, ergebnis=erg)
     except Exception as e:  # noqa: BLE001
         z.update(ok=False, ergebnis=f"Fehler: {e}")
@@ -128,6 +135,11 @@ def _agent(wer: str) -> str:
             + (", um neue Meldung gebeten" if r.get("gemeldet") else ""))
 
 
+def _erkennung(wer: str) -> str:
+    import detection
+    return detection.run(wer)
+
+
 def schleife_einmal() -> None:
     """Vom Hintergrund-Takt (alle 30 s) aufgerufen."""
     if not kern.db_bereit():
@@ -138,7 +150,7 @@ def schleife_einmal() -> None:
             ausfuehren("scan")
         except HTTPException:
             pass
-    for q in ("opnsense", "agent"):
+    for q in ("opnsense", "agent", "erkennung"):
         if faellig(q, c[q]) and not _locks[q].locked():
             try:
                 ausfuehren(q)
@@ -185,7 +197,7 @@ def _pruefen(q: str, d: dict) -> dict:
         out[f] = v
     out["tage"] = sorted({int(t) for t in d.get("tage") or [] if str(t).isdigit() and 0 <= int(t) <= 6})
     if q != "scan":
-        out["intervall"] = max(1, min(1440, int(d.get("intervall") or 5)))
+        out["intervall"] = max(1, min(10080 if q == "erkennung" else 1440, int(d.get("intervall") or 5)))
     if q == "agent":
         out["offline_nach"] = max(2, min(1440, int(d.get("offline_nach") or 10)))
         out["neu_melden"] = bool(d.get("neu_melden"))

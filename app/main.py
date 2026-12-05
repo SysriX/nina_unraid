@@ -28,6 +28,8 @@ async def lebenszyklus(app):
     zugang.code_melden()
     if kern.db_bereit():
         agent.DIENST.start()
+        import detection
+        detection.start_listeners()
     import asyncio
     await asyncio.to_thread(dienste.MDNS.start)   # Zeroconf-API blockiert – nicht im Event-Loop aufrufen
     aufgaben = dienste.starten()
@@ -36,6 +38,8 @@ async def lebenszyklus(app):
     for t in aufgaben:
         t.cancel()
     agent.DIENST.stop()
+    import dhcp_listen
+    dhcp_listen.stop()
     await asyncio.to_thread(dienste.MDNS.stop)
 
 
@@ -87,6 +91,8 @@ async def _laufzeit(req, e):
 
 
 import agent  # noqa: E402
+import api_v1  # noqa: E402
+import detection  # noqa: E402
 import haapi  # noqa: E402
 import funde  # noqa: E402
 import inventar  # noqa: E402
@@ -95,7 +101,8 @@ import verwaltung  # noqa: E402
 import zeitplan  # noqa: E402
 import zugang  # noqa: E402
 
-for r in (zugang.router, inventar.router, funde.router, katalog.router, agent.router, verwaltung.router, zeitplan.router, haapi.router):
+for r in (zugang.router, inventar.router, funde.router, katalog.router, agent.router, verwaltung.router, zeitplan.router, haapi.router,
+          detection.router, api_v1.router):
     app.include_router(r)
 
 

@@ -397,6 +397,15 @@ def _sch_json(x: Schnittstelle, netze: dict) -> dict:
             "art": x.art, "art_fest": x.art_fest, "beschreibung": x.beschreibung}
 
 
+def _erkennung(s, g: Geraet) -> dict | None:
+    import detection
+    try:
+        return detection.for_device(s, g)
+    except Exception as e:  # noqa: BLE001  – detection must never break the device page
+        kern.log("Erkennung:", e)
+        return None
+
+
 def geraet_json(s, g: Geraet, detail: bool = False, netze: dict | None = None, agenten: dict | None = None,
                 tnamen: dict | None = None, gtypen: dict | None = None) -> dict:
     import agent as agent_mod
@@ -441,6 +450,7 @@ def geraet_json(s, g: Geraet, detail: bool = False, netze: dict | None = None, a
                   "schnittstellen": [_sch_json(x, netze) for x in schs],
                   "netzwerk_cidr": sch_nw.cidr if sch_nw else "",
                   "agent": agent_mod.agent_json(s, ag, voll=True) if ag else None,
+                  "erkennung": _erkennung(s, g),
                   "ereignisse": [{"zeit": iso(e.zeit), "art": e.art, "text": e.text} for e in s.scalars(
                       select(Ereignis).where(Ereignis.geraet_id == g.id).order_by(Ereignis.zeit.desc()).limit(60))]})
     return d

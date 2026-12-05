@@ -17,7 +17,12 @@
 | `app/agent.py` | HASS.Agent über MQTT (klassische Discovery und .NET10-Protokoll), Befehle |
 | `app/muster.py` | Erkennungs-Muster für Sensoren/Befehle (Vorgaben in `STANDARD`) |
 | `app/haapi.py` | API für Home Assistant `/api/ha/v1` |
-| `app/zeitplan.py` | Zeitplan der automatischen Läufe (Scan, OPNsense, Agent-Abgleich), Zeitfenster, Laufstatus, „Jetzt ausführen“ |
+| `app/api_v1.py` | Lese-API `/api/v1` für andere Programme (Geräte, Funde, Netze, Switches, Export) – englische, stabile Feldnamen |
+| `app/detection.py` | Geräte-Erkennung: Einstellungen, Hinweise (`ni_hint`), Regeln (`ni_rule`, Vorgaben in `STANDARD_RULES` mit `RULES_VERSION`), Bewertung, Lauf, Switch-Ports, Routen `/api/detection` |
+| `app/probes.py` | Einzelne Abfragen: Ports, Webseite, NetBIOS, SNMP (pysnmp), Switch-MAC-Tabelle/LLDP, mDNS, SSDP |
+| `app/dhcp_listen.py` | Passives Mithören von DHCP-Anfragen (UDP 67) und Betriebssystem aus Option 55/60 |
+| `app/oui.py` | IEEE-Herstellerliste (MA-L/MA-M/MA-S) laden, aktualisieren, nachschlagen |
+| `app/zeitplan.py` | Zeitplan der automatischen Läufe (Scan, OPNsense, Agent-Abgleich, Geräte-Erkennung), Zeitfenster, Laufstatus, „Jetzt ausführen“ |
 | `app/dienste.py` | Hintergrund-Takt (Zeitplan, Ping-Überwachung, Agent-Werte speichern, Aufräumen), mDNS |
 | `app/web/` | Oberfläche (Vanilla-JS, Stil wie MIRA) |
 
@@ -29,6 +34,7 @@
 | 2 | 1.1.0 | `ni_typ`, `ni_geraet_typ`, `ni_hersteller`, `ni_modell`; Geräte mit ihrem Typ verknüpft, Hersteller/Modelle aus dem Inventar übernommen |
 | 3 | 2.0.0 | `ni_fund` (nicht zugewiesene Funde); Geräte mit Status neu/ignoriert und Agenten ohne Gerät wandern dorthin; `ni_geraet.wol_mac` |
 | 4 | 2.2.0 | `ni_schnittstelle.art`, `art_fest`, `beschreibung` (Art der Netzwerkkarte für die automatische WoL-MAC) |
+| 5 | 2.6.0 | `ni_hint` (Hinweise der Geräte-Erkennung je MAC/IP und Quelle), `ni_rule` (Erkennungsregeln; Standardregeln werden beim Start nach `RULES_VERSION` nachgezogen) |
 
 ## Datenbank ändern
 

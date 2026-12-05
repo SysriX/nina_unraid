@@ -185,7 +185,7 @@ ANSICHT.geraet = { titel: "Gerät", async zeigen(main, q) {
         g.notizen ? h("pre", { style: { marginTop: "12px" } }, g.notizen) : null),
       schnittstellenKarte(g),
       h("div", { class: "karte" }, h("h2", {}, "Ereignisse"), ereignisListe(g.ereignisse, false)));
-    const rechts = h("div", {}, statusKarte(g, zeichnen), g.agent ? agentKarte(g, zeichnen) : agentHinweis(g));
+    const rechts = h("div", {}, statusKarte(g, zeichnen), erkennungKarte(g, zeichnen), g.agent ? agentKarte(g, zeichnen) : agentHinweis(g));
     leeren(main, h("div", { class: "leiste" }, h("a", { href: "#geraete" }, h("button", { class: "klein" }, "← Alle Geräte"))), h("div", { class: "zwei" }, links, rechts));
   };
   await zeichnen();
@@ -337,7 +337,7 @@ ANSICHT.neu = { titel: "Nicht zugewiesen", async zeigen(main) {
           { t: "Name", w: f => h("div", { class: "zwei-zeilen" }, h("b", {}, f.name || f.ip || f.mac),
               f.agent ? h("small", {}, `HASS.Agent ${f.agent.name} ${f.agent.version || ""}`) : f.hostname && f.hostname.split(".")[0].toLowerCase() !== (f.name || "").toLowerCase() ? h("small", {}, f.hostname) : null,
               f.vorher ? h("small", {}, "früher zugewiesen") : null), sort: f => (f.name || "").toLowerCase() },
-          { t: "Vermutung", w: f => h("span", {}, typSymbol(f.typ), " ", f.typ_name) },
+          { t: "Vermutung", w: vermutungZelle, sort: f => f.typ_name },
           { t: "IP", w: f => h("span", { class: "mono" }, f.ip), sort: f => (f.ip || "").split(".").map(x => x.padStart(3, "0")).join(".") },
           { t: "MAC", w: f => h("span", { class: "mono" }, f.mac) },
           { t: "Hersteller", w: f => f.hersteller || f.mac_hersteller }, { t: "Netz", w: f => f.netzwerk },

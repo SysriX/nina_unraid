@@ -303,7 +303,7 @@ function zeitplanTab() {
   const laden = async (nurStatus) => {
     d = await api("GET", "/api/zeitplan");
     if (nurStatus && Object.keys(statusEls).length) return zeichneStatus();
-    const scan = fenster(d.zeitplan.scan, false), ops = fenster(d.zeitplan.opnsense, true), ag = fenster(d.zeitplan.agent, true);
+    const scan = fenster(d.zeitplan.scan, false), ops = fenster(d.zeitplan.opnsense, true), ag = fenster(d.zeitplan.agent, true), erk = fenster(d.zeitplan.erkennung, true);
     const agExtra = h("div", { class: "raster" },
       feld("Offline nach … Minuten ohne Daten", eingabe("offline_nach", d.zeitplan.agent.offline_nach, { type: "number", min: 2 }), "falls ein Agent sich nicht abmeldet (Absturz, Strom weg)"),
       h("div", {}, haken("Agenten um neue Meldung bitten", d.zeitplan.agent.neu_melden, "Sendet „online“ an <präfix>/status – klassischer HASS.Agent meldet dann Sensoren/Befehle neu (wie nach einem HA-Neustart). HASS.Agent .NET10 braucht das nicht.", "neu_melden").el));
@@ -321,9 +321,10 @@ function zeitplanTab() {
         "Ping/nmap-Scan der eingetragenen Netze (je Netz eigenes Intervall). Das Zeitfenster gilt für alle Netze."),
       karte("opnsense", ops, "ARP-Tabelle und DHCP-Leases der OPNsense über alle VLANs – findet auch Geräte in fremden Netzen samt MAC."),
       karte("agent", h("div", {}, ag, agExtra), "HASS.Agent-Werte kommen laufend per MQTT. Der Abgleich verknüpft Agenten mit Geräten, übernimmt gemeldete Adressen und setzt stumme Agenten offline."),
+      karte("erkennung", erk, h("span", {}, "Offene Ports, Webseiten, SNMP, NetBIOS, mDNS, UPnP und Switch-Tabellen – schätzt den Gerätetyp. Quellen und Regeln unter ", h("a", { href: "#erkennung" }, "Geräte-Erkennung"), ". Empfohlen: alle 360 Minuten.")),
       h("div", { class: "leiste" }, h("span", { class: "leise klein-t" }, "Neue Funde aus allen Läufen landen unter Inventar › Nicht zugewiesen."),
         h("span", { class: "rechts" }, darf("admin") ? h("button", { class: "p", onclick: async () => {
-          await versuch(() => api("POST", "/api/zeitplan", { scan: scan.werte(), opnsense: ops.werte(), agent: { ...ag.werte(), ...lesenForm(agExtra) }, netze: [...netzWerte.values()] }), "Zeitplan gespeichert");
+          await versuch(() => api("POST", "/api/zeitplan", { scan: scan.werte(), opnsense: ops.werte(), agent: { ...ag.werte(), ...lesenForm(agExtra) }, erkennung: erk.werte(), netze: [...netzWerte.values()] }), "Zeitplan gespeichert");
           laden();
         } }, "Speichern") : null)));
     zeichneStatus();

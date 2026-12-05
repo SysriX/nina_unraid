@@ -7,3 +7,5 @@ argon2-cffi>=23
 httpx>=0.27,<1
 paho-mqtt>=2.1,<3
 zeroconf>=0.136,<1
+pysnmp>=7.1,<8
+defusedxml>=0.7

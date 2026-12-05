@@ -214,7 +214,7 @@ const NAVI = [
 ];
 // abgesetzter Einstellungsbereich unten in der Seitenleiste
 const NAVI_SYSTEM = [["einstellungen", "Einstellungen", null, "admin"], ["netzwerke", "Netzwerke"], ["kataloge", "Kataloge"],
-  ["muster", "HASS.Agent Sensor-Erkennung"], ["benutzer", "Benutzer & API", null, "admin"], ["protokoll", "Protokoll", null, "operator"]];
+  ["erkennung", "Geräte-Erkennung"], ["muster", "HASS.Agent Sensor-Erkennung"], ["benutzer", "Benutzer & API", null, "admin"], ["protokoll", "Protokoll", null, "operator"]];
 let ZAHLEN = {};
 let AKTUALISIEREN = null;   // Timer der aktuellen Ansicht
 

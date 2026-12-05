@@ -36,6 +36,7 @@ def _aufgaben() -> list[dict]:
     if opnsense.eingerichtet():
         out.append({"schluessel": "opnsense", "name": zeitplan.QUELLEN["opnsense"], "icon": "mdi:router-network"})
     out.append({"schluessel": "agent", "name": zeitplan.QUELLEN["agent"], "icon": "mdi:monitor-account"})
+    out.append({"schluessel": "erkennung", "name": zeitplan.QUELLEN["erkennung"], "icon": "mdi:radar"})
     return out
 
 

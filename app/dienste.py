@@ -69,7 +69,9 @@ async def _schleife(name: str, fn, intervall_fn, verzoegerung: float = 5):
 
 
 def _zeitplan():
+    import detection
     import zeitplan
+    detection.ensure_listeners()
     zeitplan.schleife_einmal()
 
 
@@ -95,8 +97,14 @@ def _aufraeumen():
     inventar.aufraeumen()
 
 
+def _erkennung_pflege():
+    import detection
+    detection.upkeep()
+
+
 def starten() -> list[asyncio.Task]:
     return [asyncio.create_task(_schleife("Zeitplan", _zeitplan, lambda: 30, 10)),
             asyncio.create_task(_schleife("Überwachung", _ueberwachen, _intervall_ueberwachen, 15)),
             asyncio.create_task(_schleife("Agent", _agent_speichern, lambda: 30, 30)),
-            asyncio.create_task(_schleife("Aufräumen", _aufraeumen, lambda: 6 * 3600, 120))]
+            asyncio.create_task(_schleife("Aufräumen", _aufraeumen, lambda: 6 * 3600, 120)),
+            asyncio.create_task(_schleife("Erkennung-Pflege", _erkennung_pflege, lambda: 6 * 3600, 180))]

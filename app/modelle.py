@@ -291,3 +291,39 @@ class Fund(Basis):
     daten: Mapped[dict] = mapped_column(JSON, default=dict)               # z. B. {"vorher": {…}} nach „Zuweisung aufheben“
     erstmals: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=jetzt)
     zuletzt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ------------------------------------------------------------------ from schema 5: device detection (identifiers in English)
+class Hint(Basis):
+    """One observation about a network subject (MAC or IP): open ports, SNMP values, mDNS service, DHCP fingerprint, …
+
+    subject = "mac:aa:bb:cc:dd:ee:ff" (preferred) or "ip:192.168.1.10" (routed networks without MAC).
+    One row per (subject, source, hkey); a new observation overwrites value/data and bumps last_seen.
+    """
+    __tablename__ = "ni_hint"
+    __table_args__ = (UniqueConstraint("subject", "source", "hkey", name="uq_hint"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    subject: Mapped[str] = mapped_column(String(80), index=True)
+    mac: Mapped[str] = mapped_column(String(17), default="", index=True)
+    ip: Mapped[str] = mapped_column(String(64), default="", index=True)
+    source: Mapped[str] = mapped_column(String(16))         # ports | http | snmp | netbios | mdns | ssdp | dhcp | switch | lldp | switchmap
+    hkey: Mapped[str] = mapped_column(String(96))
+    value: Mapped[str] = mapped_column(String(512), default="")
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=jetzt)
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=jetzt, index=True)
+
+
+class Rule(Basis):
+    """Detection rule: if a fact of `field` matches `pattern` (regex, case-insensitive), add `weight` to `type_key`."""
+    __tablename__ = "ni_rule"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, default=100)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    field: Mapped[str] = mapped_column(String(24))
+    pattern: Mapped[str] = mapped_column(String(255))
+    type_key: Mapped[str] = mapped_column(String(32), default="")      # empty = only contributes an OS
+    weight: Mapped[int] = mapped_column(Integer, default=30)
+    os: Mapped[str] = mapped_column(String(64), default="")
+    note: Mapped[str] = mapped_column(String(255), default="")
+    builtin: Mapped[bool] = mapped_column(Boolean, default=False)

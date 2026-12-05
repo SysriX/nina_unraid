@@ -139,6 +139,7 @@ def fund_json(s, f: Fund, netze: dict | None = None, tnamen: dict | None = None)
          "hersteller": f.hersteller, "modell": f.modell, "typ": f.typ, "typ_name": tnamen.get(f.typ, f.typ),
          "netzwerk": netze.get(f.netzwerk_id, ""), "quellen": f.quellen or [], "online": f.online, "ignoriert": f.ignoriert,
          "erstmals": iso(f.erstmals), "zuletzt": iso(f.zuletzt), "vorher": (f.daten or {}).get("vorher"),
+         "erkennung": (f.daten or {}).get("erkennung"),
          "agent": {"id": a.id, "name": a.name, "version": a.version, "modell": a.modell, "online": a.online} if a else None}
     if a:
         ips = sorted(_agent_ips(s, f))

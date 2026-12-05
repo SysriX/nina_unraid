@@ -9,7 +9,7 @@ So funktioniert ein Update des Containers:
   * Danach legt create_all() noch fehlende (neue) Tabellen an.
 
 Neuen Schritt hinzufügen (Beispiel Version 2):
-    AKTUELL = 4
+    AKTUELL = 5
     def _v2(c):
         spalte_neu(c, "ni_geraet", Column("garantie_bis", Date, nullable=True))
     SCHRITTE[2] = ("Garantie-Datum für Geräte", _v2)
@@ -28,7 +28,7 @@ from sqlalchemy.schema import CreateIndex
 import kern
 from modelle import Basis, Schema
 
-AKTUELL = 4
+AKTUELL = 5
 SCHRITTE: dict[int, tuple[str, Callable[[Connection], None]]] = {}
 
 
@@ -133,6 +133,16 @@ def _v4(c: Connection) -> None:
 SCHRITTE[4] = ("Art der Netzwerkschnittstelle (RJ45/10G/WLAN/virtuell)", _v4)
 
 
+def _v5(c: Connection) -> None:
+    """Device detection: observations (ni_hint) and rules (ni_rule). Built-in rules are seeded by _standard_daten."""
+    from modelle import Hint, Rule
+    Hint.__table__.create(c, checkfirst=True)
+    Rule.__table__.create(c, checkfirst=True)
+
+
+SCHRITTE[5] = ("Geräte-Erkennung: Hinweise (ni_hint) und Regeln (ni_rule)", _v5)
+
+
 # ------------------------------------------------------------------ Ablauf
 def _version_lesen(c: Connection) -> int | None:
     if not inspect(c).has_table("ni_schema"):
@@ -211,3 +221,8 @@ def _standard_daten(engine) -> None:
                 s.add(Muster(**m))
             s.commit()
             kern.log(f"{len(muster.STANDARD)} Standard-Erkennungsmuster angelegt")
+        import detection
+        n = detection.seed_rules(s)
+        if n:
+            s.commit()
+            kern.log(f"{n} Erkennungsregeln angelegt")
